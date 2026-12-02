@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CampusBite — Smart College Canteen</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Top Navigation Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🍽️</div>
+        <div>
+          <h1 class="brand-name">CampusBite</h1>
+          <p class="brand-tagline">Smart College Canteen • Skip the Queue</p>
+        </div>
+      </div>
+
+      <div class="header-status">
+        <span class="status-badge">
+          <span class="status-dot" aria-hidden="true"></span>
+          Kitchen Open • 8:00 AM – 6:00 PM
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero & Quick Controls -->
+  <section class="hero-section">
+    <div class="container hero-card">
+      <div class="hero-text">
+        <span class="hero-pill">⚡ Pre-order between lectures</span>
+        <h2>Fresh campus meals, ready when you arrive.</h2>
+        <p>
+          Pick your favorite snacks, meals, or drinks, choose a convenient pickup slot,
+          and grab your food with your digital token—no waiting in line.
+        </p>
+      </div>
+      <div class="hero-highlights" aria-label="Canteen highlights">
+        <div class="highlight-box">
+          <strong>3 Steps</strong>
+          <span>Select • Slot • Pickup</span>
+        </div>
+        <div class="highlight-box">
+          <strong>10–15 min</strong>
+          <span>Avg. Prep Time</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace: Menu (Left) + Order Summary (Right) -->
+  <main class="container main-layout">
+    <!-- Left Column: Search, Categories & Food Items -->
+    <section class="menu-section" aria-label="Canteen Menu">
+      <div class="menu-controls">
+        <!-- Category Filter Buttons -->
+        <div class="category-tabs" role="tablist" aria-label="Food categories">
+          <button class="tab-btn active" data-category="All" role="tab" aria-selected="true">
+            All Items
+          </button>
+          <button class="tab-btn" data-category="Snacks" role="tab" aria-selected="false">
+            🥪 Snacks
+          </button>
+          <button class="tab-btn" data-category="Meals" role="tab" aria-selected="false">
+            🍛 Meals
+          </button>
+          <button class="tab-btn" data-category="Drinks" role="tab" aria-selected="false">
+            🥤 Drinks
+          </button>
+        </div>
+
+        <!-- Search Input -->
+        <div class="search-box">
+          <label for="searchInput" class="sr-only">Search food items</label>
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="Search samosa, maggi, coffee..."
+            autocomplete="off"
+          />
+        </div>
+      </div>
+
+      <!-- Menu Count & Empty State -->
+      <div class="menu-meta">
+        <h2 id="menuHeading" class="section-title">All Menu Items</h2>
+        <span id="itemCount" class="item-count">0 items</span>
+      </div>
+
+      <div id="menuGrid" class="menu-grid">
+        <!-- Food cards are rendered dynamically by script.js -->
+      </div>
+
+      <div id="emptyMenuState" class="empty-state hidden">
+        <p class="empty-emoji" aria-hidden="true">🍽️</p>
+        <h3>No matching items found</h3>
+        <p>Try searching for another dish or switching back to "All Items".</p>
+        <button id="resetFilterBtn" class="btn btn-secondary" type="button">
+          Show All Items
+        </button>
+      </div>
+    </section>
+
+    <!-- Right Column: Pickup Slot & Order Summary -->
+    <aside id="orderSummarySection" class="order-sidebar" aria-label="Your Order Summary">
+      <div class="order-card">
+        <div class="order-header">
+          <div>
+            <h2>Your Order</h2>
+            <p class="order-subtitle">Review items &amp; choose pickup time</p>
+          </div>
+          <button id="clearCartBtn" class="text-btn hidden" type="button">
+            Clear all
+          </button>
+        </div>
+
+        <!-- Cart Items List -->
+        <div id="cartItemsContainer" class="cart-items">
+          <!-- Cart items or empty state rendered by script.js -->
+        </div>
+
+        <!-- Student Details & Pickup Time Slot -->
+        <form id="orderForm" class="order-form" novalidate>
+          <div class="form-group">
+            <label for="studentName">Student Name</label>
+            <input
+              type="text"
+              id="studentName"
+              name="studentName"
+              placeholder="e.g., Aarav Sharma"
+              maxlength="50"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <span class="field-label">Choose Pickup Time Slot</span>
+            <div id="timeSlotsGrid" class="time-slots" role="radiogroup" aria-label="Pickup time slots">
+              <!-- Time slot buttons rendered by script.js -->
+            </div>
+          </div>
+
+          <div id="formError" class="form-error hidden" role="alert"></div>
+
+          <!-- Price Breakdown -->
+          <div class="price-summary">
+            <div class="price-row">
+              <span>Items (<span id="totalItemsCount">0</span>)</span>
+              <span id="subtotalPrice">₹0</span>
+            </div>
+            <div class="price-row">
+              <span>Pickup Slot</span>
+              <span id="selectedSlotPreview" class="slot-preview">Not selected</span>
+            </div>
+            <div class="price-row total-row">
+              <span>Total Payable</span>
+              <span id="totalPrice">₹0</span>
+            </div>
+          </div>
+
+          <button id="placeOrderBtn" class="btn btn-primary btn-full" type="submit" disabled>
+            Place Order
+          </button>
+          <p class="pay-note">Pay via UPI or cash at the canteen pickup counter.</p>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Mobile Floating Order Bar (visible on small screens when cart has items) -->
+  <div id="mobileCartBar" class="mobile-cart-bar hidden">
+    <div class="mobile-cart-info">
+      <strong id="mobileCartCount">0 items</strong>
+      <span id="mobileCartTotal">₹0</span>
+    </div>
+    <a href="#orderSummarySection" class="btn btn-primary btn-sm">
+      View Order ↓
+    </a>
+  </div>
+
+  <!-- Order Confirmation Modal -->
+  <div
+    id="confirmationModal"
+    class="modal-overlay hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="confirmTitle"
+  >
+    <div class="modal-card">
+      <div class="confirm-icon" aria-hidden="true">✅</div>
+      <h2 id="confirmTitle">Order Confirmed!</h2>
+      <p class="confirm-subtitle">
+        Thank you, <strong id="confirmStudentName">Student</strong>! Your food is being prepared.
+      </p>
+
+      <div class="token-box">
+        <span class="token-label">Pickup Token</span>
+        <strong id="confirmToken" class="token-number">#SC-101</strong>
+      </div>
+
+      <div class="confirm-details">
+        <div class="detail-row">
+          <span>Pickup Slot</span>
+          <strong id="confirmSlot">—</strong>
+        </div>
+        <div class="detail-row">
+          <span>Order Items</span>
+          <strong id="confirmSummaryText">—</strong>
+        </div>
+        <div class="detail-row detail-total">
+          <span>Total Amount</span>
+          <strong id="confirmTotal">₹0</strong>
+        </div>
+      </div>
+
+      <button id="newOrderBtn" class="btn btn-primary btn-full" type="button">
+        Place Another Order
+      </button>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>CampusBite Smart Canteen • Built for students • No external APIs required</p>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
