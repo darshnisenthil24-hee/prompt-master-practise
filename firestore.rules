@@ -1,0 +1,222 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ------------------------------------------------------------------------
+    // Authentication & Role Helpers
+    // ------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Only UIDs registered as document IDs inside /admins are authorized admins.
+    function isAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // ------------------------------------------------------------------------
+    // Order Validation Helpers (matched to script.js & shared-db.js fields)
+    // ------------------------------------------------------------------------
+    function isKitchenOpen() {
+      return exists(/databases/$(database)/documents/settings/canteen)
+        && get(/databases/$(database)/documents/settings/canteen).data.isOpen == true;
+    }
+
+    function isValidSlot(slotId, slotTime) {
+      return slotId is string
+        && slotId.size() > 0
+        && slotTime is string
+        && exists(/databases/$(database)/documents/pickup_slots/$(slotId))
+        && get(/databases/$(database)/documents/pickup_slots/$(slotId)).data.enabled == true
+        && slotTime == get(/databases/$(database)/documents/pickup_slots/$(slotId)).data.time;
+    }
+
+    // Verify each ordered item against the authoritative menu_items document
+    // so students cannot alter prices, names, or order Sold Out items.
+    function isValidOrderItem(item) {
+      return item is map
+        && item.keys().hasOnly(['id', 'name', 'price', 'qty'])
+        && item.id is string
+        && item.id.size() > 0
+        && item.name is string
+        && item.qty is int
+        && item.qty >= 1
+        && item.qty <= 20
+        && item.price is number
+        && item.price > 0
+        && exists(/databases/$(database)/documents/menu_items/$(item.id))
+        && get(/databases/$(database)/documents/menu_items/$(item.id)).data.available == true
+        && item.name == get(/databases/$(database)/documents/menu_items/$(item.id)).data.name
+        && item.price == get(/databases/$(database)/documents/menu_items/$(item.id)).data.price;
+    }
+
+    function itemSubtotal(item) {
+      return item.price * item.qty;
+    }
+
+    // Validate up to 8 distinct items per order (keeps total get() lookups <= 10).
+    function areValidOrderItems(items) {
+      return items is list
+        && items.size() >= 1
+        && items.size() <= 8
+        && isValidOrderItem(items[0])
+        && (items.size() < 2 || isValidOrderItem(items[1]))
+        && (items.size() < 3 || isValidOrderItem(items[2]))
+        && (items.size() < 4 || isValidOrderItem(items[3]))
+        && (items.size() < 5 || isValidOrderItem(items[4]))
+        && (items.size() < 6 || isValidOrderItem(items[5]))
+        && (items.size() < 7 || isValidOrderItem(items[6]))
+        && (items.size() < 8 || isValidOrderItem(items[7]));
+    }
+
+    function sumOrderItems(items) {
+      return itemSubtotal(items[0])
+        + (items.size() >= 2 ? itemSubtotal(items[1]) : 0)
+        + (items.size() >= 3 ? itemSubtotal(items[2]) : 0)
+        + (items.size() >= 4 ? itemSubtotal(items[3]) : 0)
+        + (items.size() >= 5 ? itemSubtotal(items[4]) : 0)
+        + (items.size() >= 6 ? itemSubtotal(items[5]) : 0)
+        + (items.size() >= 7 ? itemSubtotal(items[6]) : 0)
+        + (items.size() >= 8 ? itemSubtotal(items[7]) : 0);
+    }
+
+    // ------------------------------------------------------------------------
+    // 1. Admins Collection
+    // - Signed-in users can check ONLY their own UID doc (for admin.js gate).
+    // - All listing and client writes are blocked (add admins in Console only).
+    // ------------------------------------------------------------------------
+    match /admins/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. Menu Items
+    // - Publicly readable for students.
+    // - Only registered admin UID can create, update, or delete menu items.
+    // ------------------------------------------------------------------------
+    match /menu_items/{itemId} {
+      allow read: if true;
+
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly([
+          'sortOrder', 'name', 'category', 'price',
+          'prepTime', 'emoji', 'description', 'available'
+        ])
+        && request.resource.data.sortOrder is number
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80
+        && request.resource.data.category in ['Snacks', 'Meals', 'Drinks']
+        && request.resource.data.price is number
+        && request.resource.data.price > 0
+        && request.resource.data.prepTime is string
+        && request.resource.data.prepTime.size() > 0
+        && request.resource.data.prepTime.size() <= 30
+        && request.resource.data.emoji is string
+        && request.resource.data.emoji.size() > 0
+        && request.resource.data.emoji.size() <= 16
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 250
+        && request.resource.data.available is bool;
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'price', 'prepTime', 'available', 'name',
+          'category', 'emoji', 'description', 'sortOrder'
+        ])
+        && request.resource.data.price is number
+        && request.resource.data.price > 0
+        && request.resource.data.prepTime is string
+        && request.resource.data.prepTime.size() > 0
+        && request.resource.data.prepTime.size() <= 30
+        && request.resource.data.available is bool;
+
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. Pickup Time Slots
+    // - Publicly readable for students.
+    // - Only registered admin UID can create, update, or delete slots.
+    // ------------------------------------------------------------------------
+    match /pickup_slots/{slotId} {
+      allow read: if true;
+
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['sortOrder', 'time', 'tag', 'enabled'])
+        && request.resource.data.sortOrder is number
+        && request.resource.data.time is string
+        && request.resource.data.time.size() > 0
+        && request.resource.data.tag is string
+        && request.resource.data.enabled is bool;
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'enabled', 'time', 'tag', 'sortOrder'
+        ])
+        && request.resource.data.enabled is bool;
+
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. Canteen Settings (/settings/canteen)
+    // - Publicly readable for students.
+    // - Only registered admin UID can create or update settings.
+    // ------------------------------------------------------------------------
+    match /settings/canteen {
+      allow read: if true;
+
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['isOpen', 'hoursText'])
+        && request.resource.data.isOpen is bool
+        && request.resource.data.hoursText is string
+        && request.resource.data.hoursText.size() > 0;
+
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. Student Orders
+    // - Students can create an order ONLY for their own auth UID, with exact
+    //   menu prices, valid quantities, active pickup slot, open kitchen,
+    //   exact server timestamp, and initial status "Pending".
+    // - Students can read ONLY their own single order document (no listing).
+    // - Students CANNOT update or delete orders after placing them.
+    // - Admins can list orders and update ONLY the "status" field.
+    // ------------------------------------------------------------------------
+    match /orders/{orderId} {
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'token', 'studentName', 'items', 'slotId', 'slotTime',
+          'totalAmount', 'ownerUid', 'status', 'createdAt'
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.token is string
+        && request.resource.data.token.matches('^#SC-[0-9]{3}$')
+        && request.resource.data.studentName is string
+        && request.resource.data.studentName.size() > 0
+        && request.resource.data.studentName.size() <= 60
+        && isKitchenOpen()
+        && isValidSlot(request.resource.data.slotId, request.resource.data.slotTime)
+        && areValidOrderItems(request.resource.data.items)
+        && request.resource.data.totalAmount is number
+        && request.resource.data.totalAmount == sumOrderItems(request.resource.data.items);
+
+      allow get: if isAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin();
+
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.status in ['Pending', 'Preparing', 'Ready', 'Completed'];
+
+      allow delete: if false;
+    }
+  }
+}
