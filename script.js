@@ -1,144 +1,30 @@
 // ============================================================================
-// CampusBite — Smart Canteen JavaScript
-// Clean, beginner-friendly vanilla JS with no external libraries or paid APIs
+// CampusBite — Smart Canteen Student Website JavaScript
+// Preserves all original student features and syncs with Firebase Firestore
+// when firebase-config.js is configured.
 // ============================================================================
 
-// 1. Menu Data (Available food items with category, price, and prep time)
-const MENU_ITEMS = [
-  // Snacks
-  {
-    id: 1,
-    name: "Crispy Veg Samosa (2 pcs)",
-    category: "Snacks",
-    price: 30,
-    prepTime: "5 min",
-    emoji: "🥟",
-    description: "Golden pastry stuffed with spiced potatoes, served with mint chutney."
-  },
-  {
-    id: 2,
-    name: "Masala Maggi Bowl",
-    category: "Snacks",
-    price: 45,
-    prepTime: "8 min",
-    emoji: "🍜",
-    description: "Hot classic campus-style Maggi cooked with veggies and butter."
-  },
-  {
-    id: 3,
-    name: "Grilled Cheese Sandwich",
-    category: "Snacks",
-    price: 60,
-    prepTime: "8 min",
-    emoji: "🥪",
-    description: "Toasted bread layered with melted cheddar, sweet corn, and herbs."
-  },
-  {
-    id: 4,
-    name: "Paneer Kathi Roll",
-    category: "Snacks",
-    price: 85,
-    prepTime: "10 min",
-    emoji: "🌯",
-    description: "Soft paratha wrapped around smoky paneer cubes and crunchy onions."
-  },
+const DB = window.CampusBiteDB;
 
-  // Meals
-  {
-    id: 5,
-    name: "Veg Biryani Bowl",
-    category: "Meals",
-    price: 110,
-    prepTime: "12 min",
-    emoji: "🍛",
-    description: "Fragrant basmati rice cooked with mixed vegetables and cool raita."
-  },
-  {
-    id: 6,
-    name: "Chole Bhature Combo",
-    category: "Meals",
-    price: 95,
-    prepTime: "10 min",
-    emoji: "🫓",
-    description: "Spicy Amritsari chickpeas served with two fluffy bhature & pickle."
-  },
-  {
-    id: 7,
-    name: "Rajma Chawal Box",
-    category: "Meals",
-    price: 90,
-    prepTime: "10 min",
-    emoji: "🍲",
-    description: "Comforting homestyle red kidney bean curry over steamed rice."
-  },
-  {
-    id: 8,
-    name: "Mini Veg Thali",
-    category: "Meals",
-    price: 130,
-    prepTime: "12 min",
-    emoji: "🍽️",
-    description: "Dal, seasonal sabzi, 2 rotis, jeera rice, and gulab jamun."
-  },
-
-  // Drinks
-  {
-    id: 9,
-    name: "Classic Cold Coffee",
-    category: "Drinks",
-    price: 55,
-    prepTime: "5 min",
-    emoji: "🧋",
-    description: "Chilled creamy blended coffee topped with chocolate drizzle."
-  },
-  {
-    id: 10,
-    name: "Fresh Lime Soda",
-    category: "Drinks",
-    price: 35,
-    prepTime: "3 min",
-    emoji: "🍋",
-    description: "Sparkling sweet & salted nimbu pani to refresh between classes."
-  },
-  {
-    id: 11,
-    name: "Hot Masala Chai",
-    category: "Drinks",
-    price: 20,
-    prepTime: "4 min",
-    emoji: "☕",
-    description: "Freshly brewed ginger-cardamom milk tea."
-  },
-  {
-    id: 12,
-    name: "Mango Lassi",
-    category: "Drinks",
-    price: 50,
-    prepTime: "4 min",
-    emoji: "🥭",
-    description: "Thick chilled yogurt smoothie blended with sweet Alphonso mango."
-  }
-];
-
-// 2. Available Pickup Time Slots
-const PICKUP_SLOTS = [
-  { id: "asap", time: "ASAP (10–12 min)", tag: "Express counter" },
-  { id: "1030", time: "10:30 AM", tag: "Morning break" },
-  { id: "1230", time: "12:30 PM", tag: "Lunch slot 1" },
-  { id: "1315", time: "01:15 PM", tag: "Lunch slot 2" },
-  { id: "1530", time: "03:30 PM", tag: "Afternoon break" },
-  { id: "1645", time: "04:45 PM", tag: "Evening snack" }
-];
-
-// 3. Application State
+// 1. Application State (starts with default fallback items & slots)
 const state = {
+  menuItems: [...DB.DEFAULT_MENU_ITEMS],
+  pickupSlots: [...DB.DEFAULT_PICKUP_SLOTS],
+  canteenSettings: { ...DB.DEFAULT_CANTEEN_SETTINGS },
   selectedCategory: "All",
   searchQuery: "",
   cart: {}, // Format: { [itemId]: quantity }
-  selectedSlotId: null
+  selectedSlotId: null,
+  isConnected: false,
+  db: null,
+  auth: null,
+  activeOrderUnsubscribe: null
 };
 
-// 4. DOM Elements
+// 2. DOM Elements
+const kitchenStatusBadge = document.getElementById("kitchenStatusBadge");
+const kitchenStatusText = document.getElementById("kitchenStatusText");
+
 const menuGrid = document.getElementById("menuGrid");
 const menuHeading = document.getElementById("menuHeading");
 const itemCount = document.getElementById("itemCount");
@@ -170,31 +56,53 @@ const confirmToken = document.getElementById("confirmToken");
 const confirmSlot = document.getElementById("confirmSlot");
 const confirmSummaryText = document.getElementById("confirmSummaryText");
 const confirmTotal = document.getElementById("confirmTotal");
+const confirmSyncNote = document.getElementById("confirmSyncNote");
 const newOrderBtn = document.getElementById("newOrderBtn");
+
+// Helper: Escape text before inserting into HTML strings
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = String(text ?? "");
+  return div.innerHTML;
+}
 
 // Helper: Format number as Rupee price
 function formatPrice(amount) {
   return `₹${amount}`;
 }
 
+// Helper: Find a menu item by ID
+function findMenuItem(itemId) {
+  return state.menuItems.find((food) => String(food.id) === String(itemId));
+}
+
 // Helper: Get filtered menu items based on active category and search query
 function getFilteredMenu() {
   const query = state.searchQuery.trim().toLowerCase();
 
-  return MENU_ITEMS.filter((item) => {
+  return state.menuItems.filter((item) => {
     const matchesCategory =
       state.selectedCategory === "All" || item.category === state.selectedCategory;
     const matchesSearch =
       !query ||
       item.name.toLowerCase().includes(query) ||
-      item.description.toLowerCase().includes(query) ||
+      (item.description || "").toLowerCase().includes(query) ||
       item.category.toLowerCase().includes(query);
 
     return matchesCategory && matchesSearch;
   });
 }
 
-// 5. Render Menu Cards
+// 3. Render Kitchen Status Header Badge
+function renderKitchenStatus() {
+  const { isOpen, hoursText } = state.canteenSettings;
+  kitchenStatusBadge.classList.toggle("closed", !isOpen);
+  kitchenStatusText.textContent = isOpen
+    ? `Kitchen Open • ${hoursText}`
+    : `Kitchen Closed • ${hoursText}`;
+}
+
+// 4. Render Menu Cards
 function renderMenu() {
   const filtered = getFilteredMenu();
 
@@ -213,34 +121,39 @@ function renderMenu() {
   emptyMenuState.classList.add("hidden");
   menuGrid.innerHTML = filtered
     .map((item) => {
-      const qty = state.cart[item.id] || 0;
+      const isAvailable = item.available !== false;
+      const qty = isAvailable ? state.cart[item.id] || 0 : 0;
       const inCartClass = qty > 0 ? "in-cart" : "";
+      const soldOutClass = !isAvailable ? "sold-out" : "";
 
-      // Show either "Add +" button or quantity stepper
-      const actionControl =
-        qty === 0
-          ? `<button class="btn btn-primary btn-sm add-item-btn" data-id="${item.id}" type="button">
-               + Add
-             </button>`
-          : `<div class="qty-stepper" aria-label="Quantity controls for ${item.name}">
-               <button class="qty-btn dec-btn" data-id="${item.id}" type="button" aria-label="Decrease quantity">−</button>
-               <span class="qty-value">${qty}</span>
-               <button class="qty-btn inc-btn" data-id="${item.id}" type="button" aria-label="Increase quantity">+</button>
-             </div>`;
+      let actionControl = "";
+      if (!isAvailable) {
+        actionControl = `<span class="sold-out-pill">Sold Out</span>`;
+      } else if (qty === 0) {
+        actionControl = `<button class="btn btn-primary btn-sm add-item-btn" data-id="${escapeHtml(item.id)}" type="button">
+             + Add
+           </button>`;
+      } else {
+        actionControl = `<div class="qty-stepper" aria-label="Quantity controls for ${escapeHtml(item.name)}">
+             <button class="qty-btn dec-btn" data-id="${escapeHtml(item.id)}" type="button" aria-label="Decrease quantity">−</button>
+             <span class="qty-value">${qty}</span>
+             <button class="qty-btn inc-btn" data-id="${escapeHtml(item.id)}" type="button" aria-label="Increase quantity">+</button>
+           </div>`;
+      }
 
       return `
-        <article class="food-card ${inCartClass}">
+        <article class="food-card ${inCartClass} ${soldOutClass}">
           <div>
             <div class="food-top">
-              <div class="food-emoji" aria-hidden="true">${item.emoji}</div>
+              <div class="food-emoji" aria-hidden="true">${escapeHtml(item.emoji || "🍽️")}</div>
               <div class="food-badges">
-                <span class="category-tag">${item.category}</span>
-                <span class="prep-tag">⏱ ${item.prepTime}</span>
+                <span class="category-tag">${escapeHtml(item.category)}</span>
+                <span class="prep-tag">⏱ ${escapeHtml(item.prepTime || "10 min")}</span>
               </div>
             </div>
             <div class="food-info">
-              <h3>${item.name}</h3>
-              <p class="food-desc">${item.description}</p>
+              <h3>${escapeHtml(item.name)}</h3>
+              <p class="food-desc">${escapeHtml(item.description)}</p>
             </div>
           </div>
 
@@ -254,30 +167,42 @@ function renderMenu() {
     .join("");
 }
 
-// 6. Render Pickup Time Slots
+// 5. Render Pickup Time Slots
 function renderTimeSlots() {
-  timeSlotsGrid.innerHTML = PICKUP_SLOTS.map((slot) => {
-    const isSelected = state.selectedSlotId === slot.id;
-    return `
-      <button
-        type="button"
-        class="slot-btn ${isSelected ? "selected" : ""}"
-        data-slot-id="${slot.id}"
-        role="radio"
-        aria-checked="${isSelected}"
-      >
-        <span class="slot-time">${slot.time}</span>
-        <span class="slot-tag">${slot.tag}</span>
-      </button>
-    `;
-  }).join("");
+  timeSlotsGrid.innerHTML = state.pickupSlots
+    .map((slot) => {
+      const isEnabled = slot.enabled !== false;
+      const isSelected = isEnabled && state.selectedSlotId === slot.id;
+      return `
+        <button
+          type="button"
+          class="slot-btn ${isSelected ? "selected" : ""}"
+          data-slot-id="${escapeHtml(slot.id)}"
+          role="radio"
+          aria-checked="${isSelected}"
+          ${!isEnabled ? "disabled" : ""}
+        >
+          <span class="slot-time">${escapeHtml(slot.time)}</span>
+          <span class="slot-tag">${isEnabled ? escapeHtml(slot.tag) : "Slot unavailable"}</span>
+        </button>
+      `;
+    })
+    .join("");
 }
 
-// 7. Render Cart & Order Summary
+// 6. Render Cart & Order Summary
 function renderOrderSummary() {
+  // Remove any items from cart that were marked Sold Out or removed by admin
+  Object.keys(state.cart).forEach((id) => {
+    const item = findMenuItem(id);
+    if (!item || item.available === false) {
+      delete state.cart[id];
+    }
+  });
+
   const cartEntries = Object.entries(state.cart)
     .map(([id, qty]) => {
-      const item = MENU_ITEMS.find((food) => food.id === Number(id));
+      const item = findMenuItem(id);
       return item ? { ...item, qty } : null;
     })
     .filter(Boolean);
@@ -285,9 +210,11 @@ function renderOrderSummary() {
   const totalItems = cartEntries.reduce((sum, item) => sum + item.qty, 0);
   const totalAmount = cartEntries.reduce((sum, item) => sum + item.price * item.qty, 0);
 
-  // Toggle clear button & place order button
   clearCartBtn.classList.toggle("hidden", cartEntries.length === 0);
-  placeOrderBtn.disabled = cartEntries.length === 0;
+  placeOrderBtn.disabled = cartEntries.length === 0 || !state.canteenSettings.isOpen;
+  placeOrderBtn.textContent = state.canteenSettings.isOpen
+    ? "Place Order"
+    : "Canteen Currently Closed";
 
   if (cartEntries.length === 0) {
     cartItemsContainer.innerHTML = `
@@ -302,14 +229,14 @@ function renderOrderSummary() {
         (item) => `
         <div class="cart-row">
           <div class="cart-item-info">
-            <span class="cart-item-name">${item.emoji} ${item.name}</span>
+            <span class="cart-item-name">${escapeHtml(item.emoji || "🍽️")} ${escapeHtml(item.name)}</span>
             <span class="cart-item-unit">${formatPrice(item.price)} each</span>
           </div>
           <div class="cart-item-right">
             <div class="qty-stepper">
-              <button class="qty-btn dec-btn" data-id="${item.id}" type="button" aria-label="Remove one ${item.name}">−</button>
+              <button class="qty-btn dec-btn" data-id="${escapeHtml(item.id)}" type="button" aria-label="Remove one ${escapeHtml(item.name)}">−</button>
               <span class="qty-value">${item.qty}</span>
-              <button class="qty-btn inc-btn" data-id="${item.id}" type="button" aria-label="Add one ${item.name}">+</button>
+              <button class="qty-btn inc-btn" data-id="${escapeHtml(item.id)}" type="button" aria-label="Add one ${escapeHtml(item.name)}">+</button>
             </div>
             <span class="cart-item-total">${formatPrice(item.price * item.qty)}</span>
           </div>
@@ -319,15 +246,18 @@ function renderOrderSummary() {
       .join("");
   }
 
-  // Update summary totals
   totalItemsCount.textContent = totalItems;
   subtotalPrice.textContent = formatPrice(totalAmount);
   totalPrice.textContent = formatPrice(totalAmount);
 
-  const selectedSlot = PICKUP_SLOTS.find((s) => s.id === state.selectedSlotId);
+  const selectedSlot = state.pickupSlots.find(
+    (s) => s.id === state.selectedSlotId && s.enabled !== false
+  );
+  if (!selectedSlot) {
+    state.selectedSlotId = null;
+  }
   selectedSlotPreview.textContent = selectedSlot ? selectedSlot.time : "Not selected";
 
-  // Update mobile floating bar
   if (totalItems > 0) {
     mobileCartBar.classList.remove("hidden");
     mobileCartCount.textContent = `${totalItems} ${totalItems === 1 ? "item" : "items"}`;
@@ -337,8 +267,11 @@ function renderOrderSummary() {
   }
 }
 
-// 8. Cart Actions
+// 7. Cart Actions
 function updateQuantity(itemId, delta) {
+  const item = findMenuItem(itemId);
+  if (!item || item.available === false) return;
+
   const currentQty = state.cart[itemId] || 0;
   const nextQty = currentQty + delta;
 
@@ -370,8 +303,7 @@ function clearFormError() {
   formError.classList.add("hidden");
 }
 
-// 9. Event Listeners
-// Category tab clicks
+// 8. Event Listeners
 categoryButtons.forEach((button) => {
   button.addEventListener("click", () => {
     state.selectedCategory = button.dataset.category;
@@ -386,13 +318,11 @@ categoryButtons.forEach((button) => {
   });
 });
 
-// Search input
 searchInput.addEventListener("input", (event) => {
   state.searchQuery = event.target.value;
   renderMenu();
 });
 
-// Reset filters
 resetFilterBtn.addEventListener("click", () => {
   state.selectedCategory = "All";
   state.searchQuery = "";
@@ -407,40 +337,36 @@ resetFilterBtn.addEventListener("click", () => {
   renderMenu();
 });
 
-// Menu grid click delegation (+ Add, +, -)
 menuGrid.addEventListener("click", (event) => {
   const addBtn = event.target.closest(".add-item-btn");
   const incBtn = event.target.closest(".inc-btn");
   const decBtn = event.target.closest(".dec-btn");
 
   if (addBtn || incBtn) {
-    const id = Number((addBtn || incBtn).dataset.id);
+    const id = (addBtn || incBtn).dataset.id;
     updateQuantity(id, 1);
   } else if (decBtn) {
-    const id = Number(decBtn.dataset.id);
+    const id = decBtn.dataset.id;
     updateQuantity(id, -1);
   }
 });
 
-// Cart sidebar click delegation (+, -)
 cartItemsContainer.addEventListener("click", (event) => {
   const incBtn = event.target.closest(".inc-btn");
   const decBtn = event.target.closest(".dec-btn");
 
   if (incBtn) {
-    updateQuantity(Number(incBtn.dataset.id), 1);
+    updateQuantity(incBtn.dataset.id, 1);
   } else if (decBtn) {
-    updateQuantity(Number(decBtn.dataset.id), -1);
+    updateQuantity(decBtn.dataset.id, -1);
   }
 });
 
-// Clear cart button
 clearCartBtn.addEventListener("click", clearCart);
 
-// Pickup time slot selection
 timeSlotsGrid.addEventListener("click", (event) => {
   const slotBtn = event.target.closest(".slot-btn");
-  if (!slotBtn) return;
+  if (!slotBtn || slotBtn.disabled) return;
 
   state.selectedSlotId = slotBtn.dataset.slotId;
   clearFormError();
@@ -448,12 +374,16 @@ timeSlotsGrid.addEventListener("click", (event) => {
   renderOrderSummary();
 });
 
-// Clear validation error when typing student name
 studentNameInput.addEventListener("input", clearFormError);
 
-// Submit Order & Show Confirmation Modal
-orderForm.addEventListener("submit", (event) => {
+// Submit Order & Save to Firestore (when configured)
+orderForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+
+  if (!state.canteenSettings.isOpen) {
+    showFormError("The canteen kitchen is currently closed.");
+    return;
+  }
 
   const cartItems = Object.entries(state.cart);
   if (cartItems.length === 0) {
@@ -468,16 +398,22 @@ orderForm.addEventListener("submit", (event) => {
     return;
   }
 
-  const selectedSlot = PICKUP_SLOTS.find((s) => s.id === state.selectedSlotId);
+  const selectedSlot = state.pickupSlots.find(
+    (s) => s.id === state.selectedSlotId && s.enabled !== false
+  );
   if (!selectedSlot) {
-    showFormError("Please choose a pickup time slot.");
+    showFormError("Please choose an available pickup time slot.");
     return;
   }
 
-  // Calculate order details for confirmation
   const orderedItems = cartItems.map(([id, qty]) => {
-    const item = MENU_ITEMS.find((food) => food.id === Number(id));
-    return { ...item, qty };
+    const item = findMenuItem(id);
+    return {
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      qty
+    };
   });
 
   const totalAmount = orderedItems.reduce(
@@ -487,12 +423,62 @@ orderForm.addEventListener("submit", (event) => {
   const summaryText = orderedItems
     .map((item) => `${item.qty}× ${item.name}`)
     .join(", ");
+  const token = `#SC-${Math.floor(100 + Math.random() * 900)}`;
 
-  // Generate random 3-digit pickup token (e.g., #SC-482)
-  const randomToken = Math.floor(100 + Math.random() * 900);
+  // If Firebase is connected, write order to Firestore first
+  if (state.isConnected && state.db) {
+    placeOrderBtn.disabled = true;
+    placeOrderBtn.textContent = "Placing Order...";
+
+    try {
+      const orderId = await DB.createOrder(state.db, state.auth, {
+        token,
+        studentName,
+        items: orderedItems,
+        slotId: selectedSlot.id,
+        slotTime: selectedSlot.time,
+        totalAmount
+      });
+
+      // Listen to live status updates for this student's own order while modal is open
+      if (state.activeOrderUnsubscribe) {
+        state.activeOrderUnsubscribe();
+      }
+      confirmSyncNote.textContent = "Live status: Pending • Sent to canteen kitchen";
+      state.activeOrderUnsubscribe = state.db
+        .collection("orders")
+        .doc(orderId)
+        .onSnapshot(
+          (doc) => {
+            if (doc.exists) {
+              const status = doc.data().status || "Pending";
+              confirmSyncNote.textContent = `Live status: ${status}`;
+            }
+          },
+          (err) => {
+            console.warn("Live order status listener error:", err);
+          }
+        );
+    } catch (error) {
+      const isAuthDisabled =
+        error.code === "auth/operation-not-allowed" ||
+        error.code === "auth/admin-restricted-operation";
+      showFormError(
+        isAuthDisabled
+          ? "Student ordering requires Anonymous Sign-In to be enabled in Firebase Authentication."
+          : `Could not save order to Firebase: ${error.message}`
+      );
+      placeOrderBtn.disabled = false;
+      placeOrderBtn.textContent = "Place Order";
+      return;
+    }
+  } else {
+    confirmSyncNote.textContent =
+      "Local preview mode — configure Firebase in firebase-config.js to sync orders to the admin dashboard.";
+  }
 
   confirmStudentName.textContent = studentName;
-  confirmToken.textContent = `#SC-${randomToken}`;
+  confirmToken.textContent = token;
   confirmSlot.textContent = selectedSlot.time;
   confirmSummaryText.textContent = summaryText;
   confirmTotal.textContent = formatPrice(totalAmount);
@@ -501,8 +487,12 @@ orderForm.addEventListener("submit", (event) => {
   newOrderBtn.focus();
 });
 
-// Reset state to place another order
 function startNewOrder() {
+  if (state.activeOrderUnsubscribe) {
+    state.activeOrderUnsubscribe();
+    state.activeOrderUnsubscribe = null;
+  }
+
   confirmationModal.classList.add("hidden");
   state.cart = {};
   state.selectedSlotId = null;
@@ -516,14 +506,69 @@ function startNewOrder() {
 
 newOrderBtn.addEventListener("click", startNewOrder);
 
-// Allow closing confirmation modal with Escape key
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !confirmationModal.classList.contains("hidden")) {
     startNewOrder();
   }
 });
 
-// 10. Initial Page Render
+// 9. Connect to Shared Firebase Database (if configured)
+async function connectSharedDatabase() {
+  const result = DB.initDatabase("studentApp");
+  if (!result.connected) {
+    console.info("CampusBite running in local fallback mode:", result.reason);
+    return;
+  }
+
+  state.isConnected = true;
+  state.db = result.db;
+  state.auth = result.auth;
+
+  // Silently sign in student anonymously so orders are protected by ownerUid
+  try {
+    await DB.ensureStudentAuth(state.auth);
+  } catch (error) {
+    console.warn("Student anonymous sign-in failed:", error);
+  }
+
+  DB.subscribeMenu(
+    state.db,
+    (items) => {
+      if (items.length > 0) {
+        state.menuItems = items;
+        renderMenu();
+        renderOrderSummary();
+      }
+    },
+    (err) => console.error("Menu sync error:", err)
+  );
+
+  DB.subscribeSlots(
+    state.db,
+    (slots) => {
+      if (slots.length > 0) {
+        state.pickupSlots = slots;
+        renderTimeSlots();
+        renderOrderSummary();
+      }
+    },
+    (err) => console.error("Slots sync error:", err)
+  );
+
+  DB.subscribeSettings(
+    state.db,
+    (settings) => {
+      state.canteenSettings = settings;
+      renderKitchenStatus();
+      renderOrderSummary();
+    },
+    (err) => console.error("Settings sync error:", err)
+  );
+}
+
+// 10. Initial Page Render + Shared Database Connection
+renderKitchenStatus();
 renderMenu();
 renderTimeSlots();
 renderOrderSummary();
+connectSharedDatabase();

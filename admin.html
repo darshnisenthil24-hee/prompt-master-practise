@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CampusBite — Canteen Admin Dashboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Admin Top Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">🛠️</div>
+        <div>
+          <h1 class="brand-name">CampusBite Admin</h1>
+          <p class="brand-tagline">Canteen In-Charge Portal • Live Orders &amp; Menu</p>
+        </div>
+      </div>
+
+      <div class="admin-header-actions">
+        <span id="dbStatusBadge" class="status-badge disconnected">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="dbStatusText">Database Not Configured</span>
+        </span>
+        <span id="adminUserEmail" class="admin-user-pill hidden"></span>
+        <button id="toggleKitchenBtn" class="btn btn-secondary btn-sm hidden" type="button" disabled>
+          Kitchen: Open
+        </button>
+        <button id="adminSignOutBtn" class="btn btn-secondary btn-sm hidden" type="button">
+          Sign Out
+        </button>
+        <a href="index.html" class="btn btn-primary btn-sm">
+          Student Menu ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container admin-main">
+    <!-- Setup Warning Banner (shown until firebase-config.js is configured) -->
+    <section id="setupBanner" class="setup-banner hidden" role="status">
+      <div>
+        <h2>⚠️ Firebase Database Not Connected Yet</h2>
+        <p id="setupReasonText">
+          Your admin dashboard is ready, but <code>firebase-config.js</code> still contains placeholder values.
+        </p>
+        <p class="setup-steps-inline">
+          Follow <strong>FIREBASE_SETUP.md</strong> to create your free Firestore database, paste your keys into
+          <code>firebase-config.js</code>, and reload this page. Until then, cloud order sync and menu editing are disabled.
+        </p>
+      </div>
+    </section>
+
+    <!-- Error / Feedback Toast -->
+    <div id="adminFeedback" class="admin-feedback hidden" role="alert"></div>
+
+    <!-- Admin Sign-In Gate (shown when not signed in as an authorized admin) -->
+    <section id="adminLoginSection" class="admin-auth-wrapper" aria-label="Admin Sign In">
+      <div class="admin-card admin-auth-card">
+        <h2>🔐 Canteen Admin Sign In</h2>
+        <p class="order-subtitle" style="margin-bottom: 16px;">
+          Sign in with your authorized canteen staff email and password to manage orders and menu items.
+        </p>
+
+        <form id="adminLoginForm" class="admin-form">
+          <div class="form-group">
+            <label for="adminEmail">Admin Email</label>
+            <input
+              type="email"
+              id="adminEmail"
+              placeholder="admin@college.edu"
+              autocomplete="username"
+              required
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="adminPassword">Password</label>
+            <input
+              type="password"
+              id="adminPassword"
+              placeholder="Enter your password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <div id="adminAuthError" class="form-error hidden" role="alert"></div>
+
+          <button id="adminLoginBtn" class="btn btn-primary btn-full" type="submit">
+            Sign In to Dashboard
+          </button>
+        </form>
+
+        <div id="notAdminNotice" class="not-admin-box hidden">
+          <strong>Access Denied: Not Registered as Admin</strong>
+          <p>
+            Signed in as <span id="signedInEmailText"></span>, but this account is not listed in the
+            <code>admins</code> collection in Firestore yet.
+          </p>
+          <p class="uid-line">
+            Your User UID: <code id="signedInUidText"></code>
+          </p>
+          <p>
+            Add a document with this UID as its Document ID inside the <code>admins</code> collection in Firebase Console, then refresh.
+          </p>
+          <button id="retrySignOutBtn" class="btn btn-secondary btn-sm" type="button" style="margin-top: 8px;">
+            Sign Out &amp; Use Another Account
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Protected Dashboard Content (visible only after authorized admin sign-in) -->
+    <div id="adminDashboardContent" class="hidden">
+
+    <!-- Daily Stats Overview -->
+    <section class="stats-grid" aria-label="Order Statistics">
+      <div class="stat-card">
+        <span class="stat-label">Total Orders</span>
+        <strong id="statTotalOrders" class="stat-value">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Pending / Preparing</span>
+        <strong id="statActiveOrders" class="stat-value stat-accent">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Ready for Pickup</span>
+        <strong id="statReadyOrders" class="stat-value stat-success">0</strong>
+      </div>
+      <div class="stat-card">
+        <span class="stat-label">Total Revenue</span>
+        <strong id="statRevenue" class="stat-value">₹0</strong>
+      </div>
+    </section>
+
+    <!-- Admin Navigation Tabs -->
+    <div class="admin-tabs" role="tablist" aria-label="Admin sections">
+      <button class="tab-btn active" data-admin-tab="orders" role="tab" aria-selected="true" type="button">
+        📋 Live Orders
+      </button>
+      <button class="tab-btn" data-admin-tab="menu" role="tab" aria-selected="false" type="button">
+        🍽️ Menu &amp; Pickup Slots
+      </button>
+    </div>
+
+    <!-- TAB 1: Live Order Management -->
+    <section id="ordersPanel" class="admin-panel" aria-label="Live Order Queue">
+      <div class="panel-header">
+        <div>
+          <h2 class="section-title">Incoming Student Orders</h2>
+          <p class="order-subtitle">Updates automatically in real time when connected to Firestore.</p>
+        </div>
+
+        <div class="category-tabs" id="orderStatusFilters">
+          <button class="filter-chip active" data-status="All" type="button">All</button>
+          <button class="filter-chip" data-status="Pending" type="button">Pending</button>
+          <button class="filter-chip" data-status="Preparing" type="button">Preparing</button>
+          <button class="filter-chip" data-status="Ready" type="button">Ready</button>
+          <button class="filter-chip" data-status="Completed" type="button">Completed</button>
+        </div>
+      </div>
+
+      <div id="ordersList" class="orders-grid">
+        <!-- Order cards rendered dynamically by admin.js -->
+      </div>
+    </section>
+
+    <!-- TAB 2: Menu & Pickup Slot Management -->
+    <section id="menuPanel" class="admin-panel hidden" aria-label="Menu Management">
+      <div class="admin-two-col">
+        <!-- Left: Existing Menu Items -->
+        <div class="admin-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="section-title">Manage Food Items</h2>
+              <p class="order-subtitle">Edit prices or mark items Sold Out without deleting them.</p>
+            </div>
+          </div>
+
+          <div id="adminMenuList" class="admin-menu-list">
+            <!-- Menu rows rendered dynamically by admin.js -->
+          </div>
+        </div>
+
+        <!-- Right: Add New Item + Pickup Slots -->
+        <div class="admin-side-stack">
+          <div class="admin-card">
+            <h2 class="section-title">Add New Food Item</h2>
+            <p class="order-subtitle" style="margin-bottom: 14px;">
+              New items appear instantly on the student menu.
+            </p>
+
+            <form id="addItemForm" class="admin-form">
+              <div class="form-group">
+                <label for="newItemName">Item Name</label>
+                <input type="text" id="newItemName" placeholder="e.g., Paneer Pizza Slice" required />
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="newItemCategory">Category</label>
+                  <select id="newItemCategory" required>
+                    <option value="Snacks">Snacks</option>
+                    <option value="Meals">Meals</option>
+                    <option value="Drinks">Drinks</option>
+                  </select>
+                </div>
+
+                <div class="form-group">
+                  <label for="newItemPrice">Price (₹)</label>
+                  <input type="number" id="newItemPrice" min="1" placeholder="70" required />
+                </div>
+              </div>
+
+              <div class="form-row-2">
+                <div class="form-group">
+                  <label for="newItemPrepTime">Prep Time</label>
+                  <input type="text" id="newItemPrepTime" placeholder="10 min" value="10 min" required />
+                </div>
+
+                <div class="form-group">
+                  <label for="newItemEmoji">Emoji Icon</label>
+                  <input type="text" id="newItemEmoji" placeholder="🍕" value="🍽️" maxlength="4" />
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label for="newItemDesc">Short Description</label>
+                <textarea id="newItemDesc" rows="2" placeholder="Freshly baked slice with cheese and herbs." required></textarea>
+              </div>
+
+              <button id="addItemSubmitBtn" class="btn btn-primary btn-full" type="submit" disabled>
+                + Add to Menu
+              </button>
+            </form>
+          </div>
+
+          <div class="admin-card">
+            <h2 class="section-title">Pickup Time Slots</h2>
+            <p class="order-subtitle" style="margin-bottom: 12px;">
+              Pause or enable slots when the counter gets busy.
+            </p>
+            <div id="adminSlotsList" class="admin-slots-list">
+              <!-- Slots rendered by admin.js -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>CampusBite Admin Dashboard • Protected by Firebase Authentication &amp; Firestore Rules</p>
+    </div>
+  </footer>
+
+  <!-- Firebase Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="shared-db.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

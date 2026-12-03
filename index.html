@@ -19,9 +19,9 @@
       </div>
 
       <div class="header-status">
-        <span class="status-badge">
+        <span id="kitchenStatusBadge" class="status-badge">
           <span class="status-dot" aria-hidden="true"></span>
-          Kitchen Open • 8:00 AM – 6:00 PM
+          <span id="kitchenStatusText">Kitchen Open • 8:00 AM – 6:00 PM</span>
         </span>
       </div>
     </div>
@@ -217,6 +217,8 @@
         </div>
       </div>
 
+      <p id="confirmSyncNote" class="confirm-sync-note"></p>
+
       <button id="newOrderBtn" class="btn btn-primary btn-full" type="button">
         Place Another Order
       </button>
@@ -225,10 +227,19 @@
 
   <footer class="site-footer">
     <div class="container">
-      <p>CampusBite Smart Canteen • Built for students • No external APIs required</p>
+      <p>
+        CampusBite Smart Canteen • Built for students •
+        <a href="admin.html" class="footer-link">Canteen Staff Portal</a>
+      </p>
     </div>
   </footer>
 
+  <!-- Firebase Compat SDK (works both on local files and web servers) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore-compat.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="shared-db.js"></script>
   <script src="script.js"></script>
 </body>
 </html>
